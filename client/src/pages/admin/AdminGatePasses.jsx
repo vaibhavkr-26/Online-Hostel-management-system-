@@ -28,6 +28,19 @@ export function AdminGatePasses() {
       })),
     [rawPasses]
   );
+  const filteredPasses = passes.filter((pass) => {
+    const passType = String(pass.type || '').toLowerCase();
+    const passStatus = String(pass.status || '').toLowerCase();
+    const passFrom = pass.fromDate ? new Date(pass.fromDate).getTime() : null;
+    const dateFrom = filters.dateFrom ? new Date(filters.dateFrom).getTime() : null;
+    const dateTo = filters.dateTo ? new Date(filters.dateTo).getTime() : null;
+
+    const matchesStatus = !filters.status || passStatus === filters.status.toLowerCase();
+    const matchesType = !filters.type || passType === filters.type.toLowerCase();
+    const matchesFrom = !dateFrom || (passFrom && passFrom >= dateFrom);
+    const matchesTo = !dateTo || (passFrom && passFrom <= (dateTo + 24 * 60 * 60 * 1000));
+    return matchesStatus && matchesType && matchesFrom && matchesTo;
+  });
 
   const statusVariant = {
     approved: 'success',
@@ -84,7 +97,7 @@ export function AdminGatePasses() {
               <QrCode size={16} />
             </button>
           )}
-          <button className="btn-icon" title="View Details">
+          <button className="btn-icon" title="View Details" onClick={() => openQRModal(pass)}>
             <Eye size={16} />
           </button>
         </div>
@@ -166,32 +179,37 @@ export function AdminGatePasses() {
 
       {/* Table */}
       <div className="section-card">
-        <DataTable columns={columns} data={passes} emptyMessage="No gate passes found" />
+        <DataTable columns={columns} data={filteredPasses} emptyMessage="No gate passes found" />
       </div>
 
       {/* QR Modal */}
       <Modal isOpen={showQRModal} onClose={() => setShowQRModal(false)} title="Gate Pass QR Code">
         {selectedPass && (
           <div className="qr-modal-content">
-            <div className="qr-code-wrapper">
-              <QRCodeSVG
-                value={JSON.stringify({
-                  code: selectedPass.code,
-                  student: selectedPass.student,
-                  type: selectedPass.type,
-                  from: selectedPass.fromDate,
-                  to: selectedPass.toDate,
-                })}
-                size={200}
-                level="H"
-                bgColor="transparent"
-                fgColor="#F1F5F9"
-              />
-            </div>
+            {selectedPass.status === 'approved' && (
+              <div className="qr-code-wrapper">
+                <QRCodeSVG
+                  value={JSON.stringify({
+                    code: selectedPass.code,
+                    student: selectedPass.student,
+                    type: selectedPass.type,
+                    from: selectedPass.fromDate,
+                    to: selectedPass.toDate,
+                  })}
+                  size={200}
+                  level="H"
+                  bgColor="transparent"
+                  fgColor="#F1F5F9"
+                />
+              </div>
+            )}
             <div className="qr-details">
               <span className="qr-code-text">{selectedPass.code}</span>
               <span className="qr-student">{selectedPass.student}</span>
               <Badge variant="info">{selectedPass.type} Pass</Badge>
+              <span>Status: {selectedPass.status}</span>
+              <span>From: {selectedPass.fromDate ? new Date(selectedPass.fromDate).toLocaleString() : 'N/A'}</span>
+              <span>To: {selectedPass.toDate ? new Date(selectedPass.toDate).toLocaleString() : 'N/A'}</span>
             </div>
           </div>
         )}

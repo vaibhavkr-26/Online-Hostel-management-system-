@@ -11,8 +11,8 @@ import { asArray } from '../../utils/dataShape';
 dayjs.extend(relativeTime);
 
 export function StudentNotices() {
-  const { data, loading, refetch } = useFetch('/notices');
-  const { data: notificationsData } = useFetch('/notifications', { showToastOnError: false });
+  const { data, loading, refetch } = useFetch('/student/notices');
+  const { data: notificationsData } = useFetch('/student/notifications', { showToastOnError: false });
 
   const notices = asArray(data?.notices, data?.data, data);
   const notifications = asArray(notificationsData?.notifications, notificationsData?.data, notificationsData).map((notification) => ({

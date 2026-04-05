@@ -105,7 +105,7 @@ export function WardenNotices() {
         <div className="section-card__header">
           <span className="section-card__title">All Notices</span>
         </div>
-        <div className="notices-list">
+        <div className="notices-list list-scroll">
           {notices.map((notice) => (
             <div key={notice._id} className={`notice-item ${notice.pinned ? 'notice-item--pinned' : ''}`}>
               <div className="notice-item__header">

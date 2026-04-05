@@ -30,7 +30,15 @@ export function AdminNotices() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api.post('/notices', formData);
+      await api.post('/notices', {
+        title: formData.title,
+        message: formData.body,
+        body: formData.body,
+        target_role: formData.targetRole,
+        targetRole: formData.targetRole,
+        pinned: formData.pinned,
+        expiresAt: formData.expiryDate || null,
+      });
       toast.success('Notice posted successfully');
       setFormData({ title: '', body: '', targetRole: 'all', pinned: false, expiryDate: '' });
       refetch();
@@ -139,17 +147,17 @@ export function AdminNotices() {
         <div className="section-card__header">
           <span className="section-card__title">All Notices</span>
         </div>
-        <div className="notices-list">
+        <div className="notices-list list-scroll">
           {notices.map((notice) => (
             <div key={notice._id} className={`notice-admin-item ${notice.pinned ? 'notice-admin-item--pinned' : ''}`}>
               <div className="notice-admin-header">
                 <h3>{notice.title}</h3>
                 <div className="notice-admin-badges">
                   {notice.pinned && <Badge variant="info"><Pin size={10} /> Pinned</Badge>}
-                  <Badge variant="neutral">{notice.target}</Badge>
+                  <Badge variant="neutral">{notice.target_role || notice.target || 'all'}</Badge>
                 </div>
               </div>
-              <p className="notice-admin-body">{notice.body}</p>
+              <p className="notice-admin-body">{notice.body || notice.message}</p>
               <div className="notice-admin-footer">
                 <span className="notice-admin-date">{dayjs(notice.createdAt).fromNow()}</span>
                 <button

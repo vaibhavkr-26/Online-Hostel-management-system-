@@ -26,12 +26,6 @@ export const adminApi = {
   generateMonthlyFees: (data) => api.post('/admin/fees/generate', data),
   sendFeeReminder: (id) => api.post(`/admin/fees/${id}/reminder`),
 
-  // Gate Passes
-  getGatePasses: (params) => api.get('/admin/gatepasses', { params }),
-  approveGatePass: (id) => api.patch(`/admin/gatepasses/${id}/approve`),
-  rejectGatePass: (id, reason) => api.patch(`/admin/gatepasses/${id}/reject`, { reason }),
-  updateGatePass: (id, data) => api.put(`/admin/gatepasses/${id}`, data),
-
   // Issues/Complaints
   getIssues: (params) => api.get('/admin/issues', { params }),
   getComplaints: (params) => api.get('/admin/complaints', { params }),

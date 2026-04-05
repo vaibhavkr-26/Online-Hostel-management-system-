@@ -1,5 +1,5 @@
 // src/pages/admin/AdminReports.jsx
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Download, FileText, Users, CreditCard, AlertCircle } from 'lucide-react';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useFetch } from '../../hooks/useFetch';
@@ -11,7 +11,21 @@ import { asArray } from '../../utils/dataShape';
 const COLORS = ['#6366F1', '#8B5CF6', '#06B6D4', '#10B981', '#F59E0B'];
 
 export function AdminReports() {
-  const { data, loading } = useFetch('/admin/reports');
+  const { data, loading, refetch } = useFetch('/admin/reports');
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      refetch();
+    }, 15000);
+
+    const handleFocus = () => refetch();
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [refetch]);
 
   const reports = data?.data && !Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? {} : (data || {}));
   const blockOccupancy = asArray(reports.blockOccupancy);
@@ -28,7 +42,7 @@ export function AdminReports() {
         'fees': 'fees',
         'issues': 'complaints',
         'complaints': 'complaints',
-        'gatepasses': 'rooms',  // fallback to rooms for gatepasses
+        'gatepasses': 'gatepasses',
         'rooms': 'rooms'
       };
       const exportType = typeMap[type] || type;

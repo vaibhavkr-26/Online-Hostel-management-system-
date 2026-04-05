@@ -8,6 +8,7 @@ const ctrl = require("../controllers/wardenController");
 router.use(protect, authorize("warden"));
 
 router.get("/overview", ctrl.getOverview);
+router.get("/dashboard", ctrl.getOverview); // backward-compatible alias
 router.get("/students", ctrl.getBlockStudents);
 router.get("/profile", ctrl.getProfile);
 router.patch("/profile/password", ctrl.changePassword);

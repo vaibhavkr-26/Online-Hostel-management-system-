@@ -1,11 +1,16 @@
 // src/pages/student/StudentIssues.jsx
 import React, { useState } from 'react';
-import { Plus, AlertCircle, Clock, CheckCircle, Image as ImageIcon } from 'lucide-react';
+import { Plus, AlertCircle, CheckCircle, Image as ImageIcon } from 'lucide-react';
 import { useFetch } from '../../hooks/useFetch';
 import { Badge, Modal, EmptyState, LoadingSkeleton } from '../../components/shared';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
-import { formatDate } from '../../utils/dataShape';
+
+const formatDateTime = (value) => {
+  if (!value) return 'N/A';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleString();
+};
 
 const categories = ['Electrical', 'Plumbing', 'Furniture', 'Internet', 'Cleanliness', 'Other'];
 const priorities = ['low', 'medium', 'high'];
@@ -106,7 +111,7 @@ export function StudentIssues() {
           onAction={() => setShowModal(true)}
         />
       ) : (
-        <div className="issues-list">
+        <div className="issues-list list-scroll">
           {issues.map((issue) => (
             <div
               key={issue._id}
@@ -120,8 +125,7 @@ export function StudentIssues() {
               <div className="issue-card__meta">
                 <span className="issue-card__category">{issue.category}</span>
                 <span className="issue-card__date">
-                  <Clock size={12} />
-                  {formatDate(issue.createdAt || issue.created_at)}
+                  {formatDateTime(issue.createdAt || issue.created_at)}
                 </span>
               </div>
               <p className="issue-card__description">{issue.description}</p>

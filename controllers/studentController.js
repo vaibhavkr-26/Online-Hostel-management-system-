@@ -164,6 +164,54 @@ exports.getFees = async (req, res, next) => {
   }
 };
 
+// ── POST /api/student/fees/:id/pay-dummy ─────────────────────────────────────
+exports.payFeeDummy = async (req, res, next) => {
+  try {
+    const student = await getStudentByUserId(req.user.id);
+    const fee = await Fee.findOne({ _id: req.params.id, student_id: student._id });
+
+    if (!fee) {
+      return res.status(404).json({ success: false, message: "Fee record not found." });
+    }
+
+    const totalWithFine = Number(fee.total_amount || 0) + Number(fee.late_fine || 0);
+    const currentPaid = Number(fee.paid_amount || 0);
+    const outstanding = Math.max(totalWithFine - currentPaid, 0);
+
+    if (outstanding <= 0) {
+      return res.status(400).json({ success: false, message: "This fee is already fully paid." });
+    }
+
+    const requestedAmount = Number(req.body?.amount || 0);
+    const payAmount = requestedAmount > 0 ? Math.min(requestedAmount, outstanding) : outstanding;
+
+    fee.paid_amount = currentPaid + payAmount;
+    fee.payment_method = req.body?.payment_method || "online";
+    fee.payment_date = new Date();
+    fee.transaction_id = `DUMMY-${Date.now()}-${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`;
+    fee.status = fee.paid_amount >= totalWithFine ? "paid" : "partial";
+    if (fee.status === "paid") {
+      fee.remarks = `${fee.remarks ? `${fee.remarks} | ` : ""}Paid using dummy payment flow`;
+    }
+
+    await fee.save();
+
+    req.app.get("io")?.to(`student_${student._id}`).emit("dataUpdated", {
+      type: "fee_paid_dummy",
+      fee_id: fee._id,
+      status: fee.status,
+    });
+
+    return res.json({
+      success: true,
+      message: fee.status === "paid" ? "Dummy payment completed." : "Dummy partial payment completed.",
+      data: fee,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // ── POST /api/student/complaint ───────────────────────────────────────────────
 exports.raiseComplaint = async (req, res, next) => {
   try {

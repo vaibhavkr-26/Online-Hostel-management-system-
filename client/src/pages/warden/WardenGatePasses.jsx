@@ -112,7 +112,7 @@ export function WardenGatePasses() {
           description={`No ${filter} gate passes found.`}
         />
       ) : (
-        <div className="passes-list passes-list--warden">
+        <div className="passes-list passes-list--warden list-scroll">
           {filteredPasses.map((pass) => (
             <div key={pass._id} className="pass-card-warden">
               <div className="pass-card-warden__header">

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "seed": "node seed.js",
+    "add-standard-rooms": "node scripts/add-standard-rooms.js",
     "setup": "npm install && node seed.js",
     "production": "node setup-production.js",
     "production-check": "node production-check.js",

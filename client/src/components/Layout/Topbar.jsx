@@ -1,6 +1,6 @@
 // src/components/Layout/Topbar.jsx
 import React, { useState, useEffect } from 'react';
-import { Bell, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -18,7 +18,6 @@ const pageTitles = {
   '/admin/rooms': 'Rooms',
   '/admin/fees': 'Fees',
   '/admin/issues': 'Issues',
-  '/admin/gatepasses': 'Gate Passes',
   '/admin/mess': 'Mess Menu',
   '/admin/notices': 'Notices',
   '/admin/wardens': 'Wardens',
@@ -39,12 +38,7 @@ export function Topbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const [time, setTime] = useState(new Date());
-  const [showNotifications, setShowNotifications] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: 1, message: 'New notice posted', time: '5m ago', read: false },
-    { id: 2, message: 'Fee payment reminder', time: '1h ago', read: false },
-  ]);
 
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 1000);
@@ -52,11 +46,6 @@ export function Topbar() {
   }, []);
 
   const pageTitle = pageTitles[location.pathname] || 'Dashboard';
-  const unreadCount = notifications.filter(n => !n.read).length;
-
-  const markAllRead = () => {
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
-  };
 
   const roleColors = {
     student: 'var(--accent-primary)',
@@ -78,45 +67,6 @@ export function Topbar() {
         {/* Clock */}
         <div className="topbar__clock">
           {`${time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${time.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`}
-        </div>
-
-        {/* Notifications */}
-        <div className="topbar__notifications">
-          <button 
-            className="topbar__bell"
-            onClick={() => setShowNotifications(!showNotifications)}
-          >
-            <Bell size={20} />
-            {unreadCount > 0 && (
-              <span className="topbar__badge">{unreadCount}</span>
-            )}
-          </button>
-
-          {showNotifications && (
-            <div className="notifications-dropdown">
-              <div className="notifications-dropdown__header">
-                <span>Notifications</span>
-                <button onClick={markAllRead}>Mark all read</button>
-              </div>
-              <div className="notifications-dropdown__list">
-                {notifications.length === 0 ? (
-                  <div className="notifications-dropdown__empty">
-                    No new notifications
-                  </div>
-                ) : (
-                  notifications.map((n) => (
-                    <div 
-                      key={n.id} 
-                      className={`notifications-dropdown__item ${!n.read ? 'unread' : ''}`}
-                    >
-                      <span className="notifications-dropdown__message">{n.message}</span>
-                      <span className="notifications-dropdown__time">{n.time}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* User menu */}

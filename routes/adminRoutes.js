@@ -14,9 +14,14 @@ router.get("/dashboard", ctrl.getDashboard);
 router.get("/students", ctrl.getStudents);
 router.get("/students/:id", ctrl.getStudentById);  // GET single student
 router.post("/students", ctrl.createStudent);
+router.post("/students/allot-room", ctrl.allotRoomByRollNo);
+router.put("/students/allot-room", ctrl.allotRoomByRollNo);
+router.post("/student/allot-room", ctrl.allotRoomByRollNo);
+router.put("/student/allot-room", ctrl.allotRoomByRollNo);
 router.post("/student", ctrl.createStudent);
 router.put("/students/:id", ctrl.updateStudent);
 router.put("/student/:id", ctrl.updateStudent);
+router.patch("/students/:id/reset-password", ctrl.resetStudentPassword);
 router.delete("/students/:id", ctrl.deleteStudent);
 router.delete("/student/:id", ctrl.deleteStudent);
 
@@ -43,12 +48,6 @@ router.put("/fee/:id", ctrl.updateFee);
 router.post("/fees/generate", ctrl.generateMonthlyFees);
 router.post("/fees/:id/reminder", ctrl.sendFeeReminderToStudent);
 router.post("/fee-reminder", ctrl.sendFeeReminder);
-
-// Gate Passes
-router.get("/gatepasses", ctrl.getGatePasses);
-router.patch("/gatepasses/:id/approve", ctrl.approveGatePass);
-router.patch("/gatepasses/:id/reject", ctrl.rejectGatePass);
-router.put("/gatepasses/:id", ctrl.updateGatePass);
 
 // Notices
 router.get("/notices", ctrl.getNotices);

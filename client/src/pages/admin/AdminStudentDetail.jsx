@@ -83,6 +83,15 @@ export function AdminStudentDetail() {
     }
   };
 
+  const handleResetPassword = async () => {
+    try {
+      await api.patch(`/admin/students/${id}/reset-password`);
+      toast.success('Password reset to password123');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to reset password');
+    }
+  };
+
   if (loading) {
     return (
       <div className="page-body">
@@ -117,7 +126,7 @@ export function AdminStudentDetail() {
               <Edit2 size={16} />
               <span>Edit</span>
             </button>
-            <button className="btn-secondary">
+            <button className="btn-secondary" onClick={handleResetPassword}>
               <RefreshCw size={16} />
               <span>Reset Password</span>
             </button>
@@ -174,7 +183,7 @@ export function AdminStudentDetail() {
         <div className="section-card__header">
           <span className="section-card__title">Fee History</span>
         </div>
-        <div className="history-list">
+        <div className="history-list list-scroll">
           {feeHistory.map((fee, i) => (
             <div key={i} className="history-item">
               <div className="history-info">
@@ -195,7 +204,7 @@ export function AdminStudentDetail() {
         <div className="section-card__header">
           <span className="section-card__title">Complaints History</span>
         </div>
-        <div className="history-list">
+        <div className="history-list list-scroll">
           {complaints.map((complaint, i) => (
             <div key={i} className="history-item">
               <div className="history-info">
@@ -213,7 +222,7 @@ export function AdminStudentDetail() {
         <div className="section-card__header">
           <span className="section-card__title">Gate Pass History</span>
         </div>
-        <div className="history-list">
+        <div className="history-list list-scroll">
           {gatePasses.map((pass, i) => (
             <div key={i} className="history-item">
               <div className="history-info">

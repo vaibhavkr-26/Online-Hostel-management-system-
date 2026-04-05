@@ -29,6 +29,13 @@ export function AdminFees() {
     dueDate: fee.due_date || fee.dueDate || null,
     status: fee.status === 'pending' ? 'unpaid' : fee.status,
   })), [rawFees]);
+  const filteredFees = fees.filter((fee) => {
+    const matchesSemester = !filters.semester || fee.semester === filters.semester;
+    const matchesStatus = !filters.status || fee.status === filters.status;
+    const block = String(fee.student_id?.room_id?.block || fee.block || '').toUpperCase();
+    const matchesBlock = !filters.block || block === filters.block;
+    return matchesSemester && matchesStatus && matchesBlock;
+  });
 
   const computedStats = useMemo(() => {
     if (stats.totalCollected !== undefined) return stats;
@@ -76,7 +83,7 @@ export function AdminFees() {
               </button>
             </>
           )}
-          <button className="btn-icon" title="View Receipt">
+          <button className="btn-icon" title="View Receipt" onClick={() => handleViewReceipt(fee)}>
             <Eye size={16} />
           </button>
         </div>
@@ -110,6 +117,15 @@ export function AdminFees() {
     } catch (error) {
       toast.error('Failed to send reminders');
     }
+  };
+
+  const handleViewReceipt = (fee) => {
+    const receiptUrl = fee.receipt_url || fee.receiptUrl;
+    if (!receiptUrl) {
+      toast('Receipt not available for this record');
+      return;
+    }
+    window.open(receiptUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleSubmit = async (e) => {
@@ -217,7 +233,7 @@ export function AdminFees() {
 
       {/* Table */}
       <div className="section-card">
-        <DataTable columns={columns} data={fees} emptyMessage="No fee records found" />
+        <DataTable columns={columns} data={filteredFees} emptyMessage="No fee records found" />
       </div>
 
       {/* Add Fee Modal */}

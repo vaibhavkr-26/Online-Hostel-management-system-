@@ -22,6 +22,7 @@ router.post("/upload-photo",     upload.single("photo"), ctrl.uploadPhoto);
 
 // Fees
 router.get("/fees",              ctrl.getFees);
+router.post("/fees/:id/pay-dummy", ctrl.payFeeDummy);
 
 // Complaints/Issues
 router.get("/complaints",        ctrl.getComplaints);

@@ -13,6 +13,32 @@
   padding: 0;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(99, 102, 241, 0.45) transparent;
+}
+
+body::-webkit-scrollbar {
+  width: 10px;
+}
+
+body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+body::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, 0.45);
+  border-radius: 999px;
+}
+
 /* =========================================================
    LANDING PAGE (HOSTILERZ)
    ========================================================= */
@@ -20,6 +46,7 @@
   background: #0B0F1A;
   min-height: 100vh;
   color: #F1F5F9;
+  overflow-y: auto;
 }
 
 .landing-nav {
@@ -4612,6 +4639,7 @@ input[type="checkbox"] {
   display: flex;
   min-height: 100vh;
   background: var(--bg-base);
+  overflow: visible;
 }
 
 .app-main {
@@ -4626,7 +4654,17 @@ input[type="checkbox"] {
 .app-content {
   flex: 1;
   padding: 24px;
-  overflow-y: auto;
+  overflow-y: visible;
+  overflow-x: hidden;
+}
+
+/* Keep all navigation containers clipped */
+.landing-nav,
+.topbar,
+.sidebar,
+.sidebar-nav,
+.sidebar__nav {
+  overflow-x: hidden;
 }
 
 /* Sidebar */
@@ -6181,6 +6219,58 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.list-scroll {
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.list-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.list-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.list-scroll::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, 0.45);
+  border-radius: 999px;
+}
+
+.issues-list--scrollable {
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.issues-list--scrollable::-webkit-scrollbar {
+  width: 8px;
+}
+
+.issue-card__actions--warden {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.issues-list--scrollable::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.issues-list--scrollable::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, 0.45);
+  border-radius: 999px;
+}
+
+@media (max-width: 768px) {
+  .list-scroll {
+    max-height: none;
+    overflow-y: visible;
+    padding-right: 0;
+  }
 }
 
 .issue-card {
@@ -8091,6 +8181,25 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: var(--text-muted);
 }
 
+/* Single-scroll fix for authenticated app shell */
+body.app-shell,
+body.app-shell #root {
+  height: 100vh;
+  overflow: hidden !important;
+}
+
+body.app-shell .app-layout,
+body.app-shell .app-main {
+  height: 100vh;
+  overflow: hidden !important;
+}
+
+body.app-shell .app-content {
+  min-height: 0;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
 /* Landing Responsive */
 @media (max-width: 1024px) {
   .landing-hero {
@@ -8167,4 +8276,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     text-align: center;
     padding: 32px 24px;
   }
+}
+
+/* Keep a single visible vertical scrollbar (main content). */
+.sidebar__nav,
+.sidebar-nav {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.sidebar__nav::-webkit-scrollbar,
+.sidebar-nav::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }

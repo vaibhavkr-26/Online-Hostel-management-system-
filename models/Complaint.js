@@ -53,6 +53,10 @@ const ComplaintSchema = new mongoose.Schema(
     resolved_at: {
       type: Date,
     },
+    resolved_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
     admin_remarks: {
       type: String,
     },

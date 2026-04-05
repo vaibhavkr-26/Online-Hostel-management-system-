@@ -29,6 +29,12 @@ const StudentSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    semester: {
+      type: Number,
+      default: 1,
+      min: 1,
+      max: 12,
+    },
     contact: {
       type: String,
       required: true,

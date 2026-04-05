@@ -113,7 +113,7 @@ export function StudentGatePass() {
           <div className="section-card__header">
             <span className="section-card__title">Pass History</span>
           </div>
-          <div className="passes-list">
+          <div className="passes-list list-scroll">
             {passes.map((pass) => (
               <div
                 key={pass._id}

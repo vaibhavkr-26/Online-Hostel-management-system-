@@ -3,6 +3,19 @@ const bcrypt = require("bcryptjs");
 const mongoose = require("mongoose");
 const { User, Student, Room, Fee, Complaint, Notice, GatePass, Attendance, Notification, Settings } = require("../models");
 
+const emitFeeReminder = (io, student, payload) => {
+  if (!io || !student?._id) return;
+  const studentRoomId = `student_${student._id}`;
+  io.to(studentRoomId).emit("feeReminder", payload);
+  io.to(studentRoomId).emit("dataUpdated", { type: "fee_reminder", ...payload });
+
+  if (student.user_id) {
+    const userRoomId = `student_${student.user_id}`;
+    io.to(userRoomId).emit("feeReminder", payload);
+    io.to(userRoomId).emit("dataUpdated", { type: "fee_reminder", ...payload });
+  }
+};
+
 // ── GET /api/admin/dashboard ──────────────────────────────────────────────────
 exports.getDashboard = async (req, res, next) => {
   try {
@@ -10,6 +23,7 @@ exports.getDashboard = async (req, res, next) => {
       totalStudents,
       totalRooms,
       availableRooms,
+      occupiedRooms,
       pendingComplaints,
       pendingGatePasses,
       feeDefaulters,
@@ -19,6 +33,7 @@ exports.getDashboard = async (req, res, next) => {
       Student.countDocuments({ is_active: true }),
       Room.countDocuments(),
       Room.countDocuments({ status: "available" }),
+      Room.countDocuments({ status: { $in: ["unavailable", "occupied"] } }),
       Complaint.countDocuments({ status: { $in: ["pending", "in_progress"] } }),
       GatePass.countDocuments({ status: "pending" }),
       Fee.countDocuments({ status: { $in: ["overdue", "pending"] } }),
@@ -50,7 +65,7 @@ exports.getDashboard = async (req, res, next) => {
           total_students: totalStudents,
           total_rooms: totalRooms,
           available_rooms: availableRooms,
-          occupied_rooms: totalRooms - availableRooms,
+          occupied_rooms: occupiedRooms,
           pending_complaints: pendingComplaints,
           pending_gate_passes: pendingGatePasses,
           fee_defaulters: feeDefaulters,
@@ -113,6 +128,7 @@ exports.createStudent = async (req, res, next) => {
       roll_no,
       course,
       year,
+      semester,
       contact,
       email,
       room_id,
@@ -175,6 +191,27 @@ exports.createStudent = async (req, res, next) => {
       resolvedRoomId = matchedRoom._id;
     }
 
+    if (resolvedRoomId) {
+      const assignedCount = await Student.countDocuments({
+        room_id: resolvedRoomId,
+        is_active: true,
+      }).session(session);
+      const roomDetails = await Room.findById(resolvedRoomId).session(session);
+      if (!roomDetails) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(404).json({ success: false, message: "Assigned room not found." });
+      }
+      if (assignedCount >= Number(roomDetails.capacity || 0)) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: `Room ${roomDetails.room_number} is already full.`,
+        });
+      }
+    }
+
     // Create user account
     const user = await User.create([
       {
@@ -195,6 +232,7 @@ exports.createStudent = async (req, res, next) => {
         roll_no,
         course,
         year: year || 1,
+        semester: Number(semester || 1),
         contact,
         email,
         room_id: resolvedRoomId || null,
@@ -218,7 +256,7 @@ exports.createStudent = async (req, res, next) => {
       if (updatedRoom && updatedRoom.current_occupancy >= updatedRoom.capacity) {
         await Room.findByIdAndUpdate(
           resolvedRoomId,
-          { status: "occupied" },
+          { status: "unavailable" },
           { session }
         );
       }
@@ -255,6 +293,7 @@ exports.updateStudent = async (req, res, next) => {
     const name = typeof req.body.name === "string" ? req.body.name.trim() : undefined;
     const course = typeof req.body.course === "string" ? req.body.course.trim() : undefined;
     const year = req.body.year !== undefined ? Number(req.body.year) : undefined;
+    const semester = req.body.semester !== undefined ? Number(req.body.semester) : undefined;
     const contact = typeof (req.body.contact || req.body.phone) === "string"
       ? String(req.body.contact || req.body.phone).trim()
       : undefined;
@@ -311,6 +350,28 @@ exports.updateStudent = async (req, res, next) => {
 
     // Handle room change – adjust occupancy counts
     if (nextRoomId !== undefined && String(nextRoomId || "") !== String(student.room_id || "")) {
+      if (nextRoomId) {
+        const assignedCount = await Student.countDocuments({
+          room_id: nextRoomId,
+          is_active: true,
+          _id: { $ne: student._id },
+        }).session(session);
+        const targetRoom = await Room.findById(nextRoomId).session(session);
+        if (!targetRoom) {
+          await session.abortTransaction();
+          session.endSession();
+          return res.status(404).json({ success: false, message: "Target room not found." });
+        }
+        if (assignedCount >= Number(targetRoom.capacity || 0)) {
+          await session.abortTransaction();
+          session.endSession();
+          return res.status(400).json({
+            success: false,
+            message: `Room ${targetRoom.room_number} is already full.`,
+          });
+        }
+      }
+
       if (student.room_id) {
         await Room.findByIdAndUpdate(
           student.room_id,
@@ -330,7 +391,7 @@ exports.updateStudent = async (req, res, next) => {
         if (updatedRoom && updatedRoom.current_occupancy >= updatedRoom.capacity) {
           await Room.findByIdAndUpdate(
             nextRoomId,
-            { status: "occupied" },
+            { status: "unavailable" },
             { session }
           );
         }
@@ -341,6 +402,7 @@ exports.updateStudent = async (req, res, next) => {
     if (name !== undefined) studentUpdate.name = name;
     if (course !== undefined) studentUpdate.course = course;
     if (year !== undefined && !Number.isNaN(year)) studentUpdate.year = year;
+    if (semester !== undefined && !Number.isNaN(semester)) studentUpdate.semester = semester;
     if (contact !== undefined) studentUpdate.contact = contact;
     if (email !== undefined) studentUpdate.email = email;
     if (nextRoomId !== undefined) studentUpdate.room_id = nextRoomId || null;
@@ -371,6 +433,112 @@ exports.updateStudent = async (req, res, next) => {
     const updatedStudent = await Student.findById(id);
     req.app.get("io").emit("dataUpdated", { type: "student_updated", student_id: id });
     res.json({ success: true, message: "Student updated.", data: updatedStudent });
+  } catch (err) {
+    await session.abortTransaction();
+    session.endSession();
+    next(err);
+  }
+};
+
+// ── POST /api/admin/students/allot-room ──────────────────────────────────────
+exports.allotRoomByRollNo = async (req, res, next) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const { roll_no, room_no, roomNo, block } = req.body;
+    const normalizedRoll = String(roll_no || "").trim();
+    const incomingRoom = String(room_no || roomNo || "").trim();
+    const compactRoom = incomingRoom.replace(/\s+/g, "").replace(/-/g, "");
+    const normalizedBlock = String(block || "").trim().toUpperCase();
+
+    if (!normalizedRoll || !incomingRoom) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({ success: false, message: "roll_no and room_no are required." });
+    }
+
+    const rollRegex = new RegExp(`^${normalizedRoll.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    const student = await Student.findOne({ roll_no: rollRegex }).session(session);
+    if (!student) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(404).json({ success: false, message: `Student with roll no ${normalizedRoll} not found.` });
+    }
+
+    const roomFilter = {
+      $or: [{ room_number: incomingRoom }, { room_number: compactRoom }],
+    };
+    if (normalizedBlock) roomFilter.block = normalizedBlock;
+
+    const room = await Room.findOne(roomFilter).session(session);
+    if (!room) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(404).json({
+        success: false,
+        message: normalizedBlock
+          ? `Room ${incomingRoom} not found in Block ${normalizedBlock}.`
+          : `Room ${incomingRoom} not found.`,
+      });
+    }
+
+    if (String(student.room_id || "") === String(room._id)) {
+      await session.commitTransaction();
+      session.endSession();
+      return res.json({ success: true, message: `Student is already allotted to room ${room.room_number}.` });
+    }
+
+    const assignedCount = await Student.countDocuments({
+      room_id: room._id,
+      is_active: true,
+      _id: { $ne: student._id },
+    }).session(session);
+    if (assignedCount >= Number(room.capacity || 0)) {
+      await session.abortTransaction();
+      session.endSession();
+      return res.status(400).json({ success: false, message: `Room ${room.room_number} is already full.` });
+    }
+
+    if (student.room_id) {
+      const oldRoom = await Room.findByIdAndUpdate(
+        student.room_id,
+        { $inc: { current_occupancy: -1 } },
+        { session, new: true }
+      );
+      if (oldRoom) {
+        const oldStatus = Number(oldRoom.current_occupancy) >= Number(oldRoom.capacity) ? "unavailable" : "available";
+        await Room.findByIdAndUpdate(oldRoom._id, { status: oldStatus }, { session });
+      }
+    }
+
+    const updatedRoom = await Room.findByIdAndUpdate(
+      room._id,
+      { $inc: { current_occupancy: 1 } },
+      { session, new: true }
+    );
+    if (updatedRoom) {
+      const newStatus = Number(updatedRoom.current_occupancy) >= Number(updatedRoom.capacity) ? "unavailable" : "available";
+      await Room.findByIdAndUpdate(updatedRoom._id, { status: newStatus }, { session });
+    }
+
+    student.room_id = room._id;
+    await student.save({ session });
+
+    await session.commitTransaction();
+    session.endSession();
+
+    req.app.get("io")?.emit("dataUpdated", {
+      type: "room_allotted",
+      student_id: student._id,
+      room_id: room._id,
+    });
+
+    return res.json({
+      success: true,
+      message: `Room ${room.room_number} allotted to ${student.name || student.roll_no}.`,
+      data: { student_id: student._id, room_id: room._id, roll_no: student.roll_no, room_number: room.room_number },
+    });
   } catch (err) {
     await session.abortTransaction();
     session.endSession();
@@ -435,6 +603,7 @@ exports.getComplaints = async (req, res, next) => {
             select: "room_number block",
           },
         })
+        .populate({ path: "resolved_by", select: "name role", strictPopulate: false })
         .sort({ createdAt: -1 })
         .limit(parseInt(limit))
         .skip(skip),
@@ -470,19 +639,32 @@ exports.updateComplaint = async (req, res, next) => {
     const { status, admin_remarks, priority, response, assignedTo, assigned_to } = req.body;
     const updates = {};
 
-    if (status) updates.status = status;
-    if (priority) updates.priority = priority;
+    const normalizedStatus = status
+      ? String(status).toLowerCase().trim().replace(/[\s-]+/g, "_")
+      : "";
+    const normalizedPriority = priority
+      ? String(priority).toLowerCase().trim()
+      : "";
+
+    if (normalizedStatus) updates.status = normalizedStatus;
+    if (normalizedPriority) updates.priority = normalizedPriority;
     if (admin_remarks) updates.admin_remarks = admin_remarks;
     if (response) updates.response = response;
     if (assignedTo || assigned_to) updates.assigned_to = assignedTo || assigned_to;
-    if (status === "resolved") updates.resolved_at = new Date();
+    if (normalizedStatus === "resolved") {
+      updates.resolved_at = new Date();
+      updates.resolved_by = req.user.id;
+    } else if (normalizedStatus) {
+      updates.resolved_by = null;
+    }
 
     const updatedComplaint = await Complaint.findByIdAndUpdate(
       req.params.id,
       updates,
       { new: true, runValidators: true }
     ).populate({ path: "student_id", select: "name roll_no", strictPopulate: false })
-      .populate({ path: "assigned_to", select: "name", strictPopulate: false });
+      .populate({ path: "assigned_to", select: "name", strictPopulate: false })
+      .populate({ path: "resolved_by", select: "name role", strictPopulate: false });
 
     // Notify the specific student in real-time
     const io = req.app.get("io");
@@ -494,6 +676,26 @@ exports.updateComplaint = async (req, res, next) => {
       });
     }
     io.to("admin_room").emit("dataUpdated", { type: "complaint_updated" });
+
+    // Notify wardens too so assigned/update changes reflect immediately in warden panel.
+    io.to("warden_room").emit("dataUpdated", {
+      type: "complaint_updated",
+      complaint_id: updatedComplaint._id,
+      status: updatedComplaint.status,
+      assigned_to: updatedComplaint.assigned_to?._id || updates.assigned_to || null,
+    });
+
+    if (updates.assigned_to) {
+      const assignedWarden = await User.findById(updates.assigned_to).select("block name");
+      if (assignedWarden?.block) {
+        io.to(`warden_${assignedWarden.block}`).emit("dataUpdated", {
+          type: "complaint_assigned",
+          complaint_id: updatedComplaint._id,
+          assigned_to: updates.assigned_to,
+          block: assignedWarden.block,
+        });
+      }
+    }
 
     res.json({ success: true, message: "Issue updated successfully.", data: updatedComplaint, issue: updatedComplaint });
   } catch (err) {
@@ -574,6 +776,7 @@ exports.updateFee = async (req, res, next) => {
         paid_amount: updatedFee.paid_amount,
       });
     }
+    req.app.get("io")?.emit("dataUpdated", { type: "fee_updated", fee_id: updatedFee._id });
 
     res.json({ success: true, message: "Fee updated successfully", data: updatedFee, fee: updatedFee });
   } catch (err) {
@@ -591,7 +794,7 @@ exports.sendFeeReminder = async (req, res, next) => {
     }
 
     const fee = await Fee.findById(fee_id)
-      .populate({ path: "student_id", strictPopulate: false });
+      .populate({ path: "student_id", select: "name roll_no user_id", strictPopulate: false });
 
     if (!fee) return res.status(404).json({ success: false, message: "Fee record not found." });
 
@@ -605,8 +808,7 @@ exports.sendFeeReminder = async (req, res, next) => {
       type: "fee_reminder",
     });
 
-    // Real-time emit to student
-    req.app.get("io").to(`student_${fee.student_id._id}`).emit("feeReminder", {
+    emitFeeReminder(req.app.get("io"), fee.student_id, {
       fee_id: fee._id,
       title: notification.title,
       message: notification.message,
@@ -623,7 +825,7 @@ exports.sendFeeReminder = async (req, res, next) => {
 exports.sendBulkFeeReminders = async (req, res, next) => {
   try {
     const unpaidFees = await Fee.find({ status: { $in: ["pending", "overdue", "partial"] } })
-      .populate({ path: "student_id", select: "name roll_no", strictPopulate: false });
+      .populate({ path: "student_id", select: "name roll_no user_id", strictPopulate: false });
 
     let sentCount = 0;
     let failedCount = 0;
@@ -644,7 +846,7 @@ exports.sendBulkFeeReminders = async (req, res, next) => {
           type: "fee_reminder",
         });
 
-        req.app.get("io")?.to(`student_${fee.student_id._id}`).emit("feeReminder", {
+        emitFeeReminder(req.app.get("io"), fee.student_id, {
           fee_id: fee._id,
           title: notification.title,
           message: notification.message,
@@ -688,6 +890,37 @@ exports.getRooms = async (req, res, next) => {
         strictPopulate: false,
       })
       .sort({ block: 1, room_number: 1 });
+
+    const occupancyByRoom = await Student.aggregate([
+      { $match: { is_active: true, room_id: { $ne: null } } },
+      { $group: { _id: "$room_id", occupied: { $sum: 1 } } },
+    ]);
+    const occupiedMap = new Map(
+      occupancyByRoom.map((entry) => [String(entry._id), Number(entry.occupied || 0)])
+    );
+
+    const syncOps = [];
+    for (const room of rooms) {
+      const actualOccupancy = Number(occupiedMap.get(String(room._id)) || 0);
+      const expectedStatus = actualOccupancy >= Number(room.capacity || 0) ? "unavailable" : "available";
+      const nextStatus = room.status === "maintenance" ? "maintenance" : expectedStatus;
+
+      if (Number(room.current_occupancy || 0) !== actualOccupancy || room.status !== nextStatus) {
+        syncOps.push({
+          updateOne: {
+            filter: { _id: room._id },
+            update: { $set: { current_occupancy: actualOccupancy, status: nextStatus } },
+          },
+        });
+      }
+
+      room.current_occupancy = actualOccupancy;
+      room.status = nextStatus;
+    }
+
+    if (syncOps.length > 0) {
+      await Room.bulkWrite(syncOps);
+    }
 
     res.json({ success: true, data: rooms });
   } catch (err) {
@@ -816,12 +1049,48 @@ exports.generateMonthlyFees = async (req, res, next) => {
 // ── GET /api/admin/warden ─ Create warden ────────────────────────────────────
 exports.createWarden = async (req, res, next) => {
   try {
-    const { name, warden_id, block, password } = req.body;
-    if (!name || !warden_id || !block || !password) {
-      return res.status(400).json({ success: false, message: "name, warden_id, block, password required." });
+    const { name, email, phone, block, password } = req.body;
+    let { warden_id } = req.body;
+    const normalizedBlock = String(block || "").trim().toUpperCase();
+    const normalizedEmail = String(email || "").trim();
+
+    if (!name || !password) {
+      return res.status(400).json({ success: false, message: "name and password are required." });
     }
-    const user = await User.create({ name, role: "warden", warden_id, block, password });
-    res.status(201).json({ success: true, message: "Warden created.", data: { _id: user._id, name, warden_id, block } });
+
+    if (!warden_id) {
+      const blockPrefix = normalizedBlock || "X";
+      const blockFilter = normalizedBlock ? { block: blockPrefix } : { $or: [{ block: null }, { block: "" }, { block: { $exists: false } }] };
+      const count = await User.countDocuments({ role: "warden", ...blockFilter });
+      warden_id = `W${blockPrefix}${String(count + 1).padStart(3, "0")}`;
+    }
+
+    const duplicate = await User.findOne({
+      $or: [
+        { warden_id },
+        ...(normalizedEmail ? [{ email: normalizedEmail }] : []),
+      ],
+    });
+
+    if (duplicate) {
+      return res.status(409).json({ success: false, message: "Warden with same email or ID already exists." });
+    }
+
+    const user = await User.create({
+      name: String(name).trim(),
+      email: normalizedEmail || undefined,
+      phone: phone ? String(phone).trim() : undefined,
+      role: "warden",
+      warden_id: String(warden_id).trim().toUpperCase(),
+      block: normalizedBlock || undefined,
+      password,
+    });
+
+    const payload = user.toObject();
+    delete payload.password;
+
+    req.app.get("io")?.emit("dataUpdated", { type: "warden_added", warden_id: user._id });
+    res.status(201).json({ success: true, message: "Warden created.", data: payload, warden: payload });
   } catch (err) {
     next(err);
   }
@@ -877,14 +1146,31 @@ exports.updateSettings = async (req, res, next) => {
 // ==============================================
 exports.updateRoom = async (req, res, next) => {
   try {
+    const existingRoom = await Room.findById(req.params.id);
+    if (!existingRoom) {
+      return res.status(404).json({ success: false, message: 'Room not found' });
+    }
+
+    if (req.body.capacity !== undefined) {
+      const nextCapacity = Number(req.body.capacity);
+      const actualOccupancy = await Student.countDocuments({
+        room_id: existingRoom._id,
+        is_active: true,
+      });
+      if (!Number.isFinite(nextCapacity) || nextCapacity < actualOccupancy) {
+        return res.status(400).json({
+          success: false,
+          message: `Capacity cannot be less than current occupancy (${actualOccupancy}).`,
+        });
+      }
+    }
+
     const room = await Room.findByIdAndUpdate(
       req.params.id,
       req.body,
       { new: true, runValidators: true }
     );
-    if (!room) {
-      return res.status(404).json({ success: false, message: 'Room not found' });
-    }
+    req.app.get("io")?.emit("dataUpdated", { type: "room_updated", room_id: room?._id || req.params.id });
     res.json({ success: true, message: 'Room updated successfully', room });
   } catch (err) {
     next(err);
@@ -906,6 +1192,7 @@ exports.deleteRoom = async (req, res, next) => {
       });
     }
     await Room.findByIdAndDelete(req.params.id);
+    req.app.get("io")?.emit("dataUpdated", { type: "room_deleted", room_id: req.params.id });
     res.json({ success: true, message: 'Room deleted successfully' });
   } catch (err) {
     console.error('[DELETE /admin/rooms/:id]', err.message);
@@ -988,17 +1275,39 @@ exports.createFee = async (req, res, next) => {
 exports.sendFeeReminderToStudent = async (req, res, next) => {
   try {
     const fee = await Fee.findById(req.params.id)
-      .populate({ path: 'student_id', strictPopulate: false });
+      .populate({ path: 'student_id', select: 'name roll_no user_id', strictPopulate: false });
     if (!fee) {
       return res.status(404).json({ success: false, message: 'Fee record not found' });
     }
-    // Mark reminder sent
+
+    if (!fee.student_id?._id) {
+      return res.status(400).json({ success: false, message: 'Fee has no linked student.' });
+    }
+
+    const dueDateLabel = fee.due_date ? new Date(fee.due_date).toLocaleDateString() : "N/A";
+    const notification = await Notification.create({
+      student_id: fee.student_id._id,
+      title: "Fee Payment Reminder",
+      message: `Gentle reminder: Your fee for ${fee.month} (Due: ${dueDateLabel}) is still pending. Please pay to avoid late fees.`,
+      type: "fee_reminder",
+    });
+
+    emitFeeReminder(req.app.get("io"), fee.student_id, {
+      fee_id: fee._id,
+      title: notification.title,
+      message: notification.message,
+      created_at: notification.createdAt,
+    });
+
+    // Keep existing tracking fields too
     fee.reminderSent = true;
     fee.reminderDate = new Date();
     await fee.save();
+
     res.json({
       success: true,
-      message: `Reminder sent to ${fee.student?.name || 'student'}`
+      message: `Reminder sent to ${fee.student_id?.name || fee.student_id?.roll_no || 'student'}`,
+      data: notification,
     });
   } catch (err) {
     next(err);
@@ -1110,10 +1419,35 @@ exports.updateGatePass = async (req, res, next) => {
 // ==============================================
 exports.getWardens = async (req, res, next) => {
   try {
-    const wardens = await User.find({ role: 'warden' })
-      .select('-password')
-      .sort({ createdAt: -1 });
-    res.json({ success: true, wardens });
+    const wardens = await User.find({ role: 'warden' }).sort({ createdAt: -1 });
+
+    // Backfill missing warden IDs for old records so admin UI always shows IDs.
+    for (const warden of wardens) {
+      if (warden.warden_id) continue;
+
+      const blockPrefix = String(warden.block || "X").trim().toUpperCase() || "X";
+      const baseFilter = blockPrefix === "X"
+        ? { role: "warden", $or: [{ block: null }, { block: "" }, { block: { $exists: false } }] }
+        : { role: "warden", block: blockPrefix };
+
+      let seq = await User.countDocuments(baseFilter);
+      let candidate = "";
+
+      do {
+        seq += 1;
+        candidate = `W${blockPrefix}${String(seq).padStart(3, "0")}`;
+      } while (await User.exists({ role: "warden", warden_id: candidate, _id: { $ne: warden._id } }));
+
+      warden.warden_id = candidate;
+      await warden.save();
+    }
+
+    const payload = wardens.map((warden) => {
+      const row = warden.toObject();
+      delete row.password;
+      return row;
+    });
+    res.json({ success: true, wardens: payload });
   } catch (err) {
     next(err);
   }
@@ -1131,6 +1465,7 @@ exports.updateWarden = async (req, res, next) => {
     if (!warden) {
       return res.status(404).json({ success: false, message: 'Warden not found' });
     }
+    req.app.get("io")?.emit("dataUpdated", { type: "warden_updated", warden_id: warden._id });
     res.json({ success: true, message: 'Warden updated successfully', warden });
   } catch (err) {
     next(err);
@@ -1143,6 +1478,7 @@ exports.deleteWarden = async (req, res, next) => {
     if (!warden) {
       return res.status(404).json({ success: false, message: 'Warden not found' });
     }
+    req.app.get("io")?.emit("dataUpdated", { type: "warden_deleted", warden_id: warden._id });
     res.json({ success: true, message: 'Warden deleted successfully' });
   } catch (err) {
     next(err);
@@ -1162,6 +1498,7 @@ exports.updateNotice = async (req, res, next) => {
     if (!notice) {
       return res.status(404).json({ success: false, message: 'Notice not found' });
     }
+    req.app.get("io")?.emit("dataUpdated", { type: "notice_updated", notice_id: notice._id });
     res.json({ success: true, message: 'Notice updated successfully', notice });
   } catch (err) {
     next(err);
@@ -1174,7 +1511,33 @@ exports.deleteNotice = async (req, res, next) => {
     if (!notice) {
       return res.status(404).json({ success: false, message: 'Notice not found' });
     }
+    req.app.get("io")?.emit("dataUpdated", { type: "notice_deleted", notice_id: notice._id });
     res.json({ success: true, message: 'Notice deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ==============================================
+// RESET STUDENT PASSWORD
+// ==============================================
+exports.resetStudentPassword = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const student = await Student.findById(id);
+    if (!student) {
+      return res.status(404).json({ success: false, message: "Student not found" });
+    }
+
+    const user = await User.findById(student.user_id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "Student login account not found" });
+    }
+
+    user.password = "password123";
+    await user.save();
+
+    res.json({ success: true, message: "Password reset to password123" });
   } catch (err) {
     next(err);
   }
@@ -1259,14 +1622,90 @@ exports.getReports = async (req, res, next) => {
       pendingPasses,
       paidFees,
       unpaidFees,
+      blockOccupancyRaw,
+      complaintTrendRaw,
+      feeTotalsRaw,
     ] = await Promise.all([
       Student.countDocuments({ is_active: true }),
       Room.countDocuments({}),
-      Room.countDocuments({ status: 'occupied' }),
+      Room.countDocuments({ status: { $in: ['occupied', 'unavailable'] } }),
       Complaint.countDocuments({ status: 'pending' }),
       GatePass.countDocuments({ status: 'pending' }),
       Fee.countDocuments({ status: 'paid' }),
       Fee.countDocuments({ status: { $in: ['pending', 'overdue'] } }),
+      Room.aggregate([
+        {
+          $group: {
+            _id: '$block',
+            total: { $sum: 1 },
+            occupied: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      { $eq: ['$status', 'unavailable'] },
+                      { $eq: ['$status', 'occupied'] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]),
+      Complaint.aggregate([
+        {
+          $group: {
+            _id: {
+              year: { $year: '$createdAt' },
+              month: { $month: '$createdAt' },
+            },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { '_id.year': 1, '_id.month': 1 } },
+        { $limit: 12 },
+      ]),
+      Fee.aggregate([
+        {
+          $group: {
+            _id: null,
+            collected: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$status', 'paid'] },
+                  { $ifNull: ['$paid_amount', 0] },
+                  0,
+                ],
+              },
+            },
+            pending: {
+              $sum: {
+                $cond: [
+                  { $in: ['$status', ['pending', 'overdue', 'partial']] },
+                  {
+                    $let: {
+                      vars: {
+                        due: {
+                          $subtract: [
+                            { $ifNull: ['$total_amount', 0] },
+                            { $ifNull: ['$paid_amount', 0] },
+                          ],
+                        },
+                      },
+                      in: { $cond: [{ $gt: ['$$due', 0] }, '$$due', 0] },
+                    },
+                  },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
     ]);
 
     // Monthly fee collection (last 6 months)
@@ -1287,6 +1726,22 @@ exports.getReports = async (req, res, next) => {
       { $sort: { '_id.year': 1, '_id.month': 1 } }
     ]);
 
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const blockOccupancy = blockOccupancyRaw.map((row) => ({
+      block: row._id || 'N/A',
+      occupied: Number(row.occupied || 0),
+      total: Number(row.total || 0),
+    }));
+    const complaintTrend = complaintTrendRaw.map((row) => ({
+      month: `${monthNames[Math.max(0, Number(row._id?.month || 1) - 1)]} ${row._id?.year || ''}`.trim(),
+      count: Number(row.count || 0),
+    }));
+    const feeTotals = feeTotalsRaw[0] || {};
+    const feeCollection = [
+      { name: 'Collected', value: Number(feeTotals.collected || 0) },
+      { name: 'Pending', value: Number(feeTotals.pending || 0) },
+    ];
+
     res.json({
       success: true,
       data: {
@@ -1298,6 +1753,9 @@ exports.getReports = async (req, res, next) => {
         paidFees,
         unpaidFees,
         monthlyFees,
+        blockOccupancy,
+        complaintTrend,
+        feeCollection,
       }
     });
   } catch (err) {
@@ -1332,6 +1790,12 @@ exports.exportReport = async (req, res, next) => {
         data = await Room.find().lean();
         headers = ['Room Number', 'Floor', 'Capacity', 'Occupied', 'Status'];
         break;
+      case 'gatepasses':
+        data = await GatePass.find()
+          .populate({ path: 'student_id', select: 'name roll_no', strictPopulate: false })
+          .lean();
+        headers = ['Student', 'Roll No', 'Type', 'Status', 'Reason', 'From', 'To'];
+        break;
       default:
         return res.status(400).json({ success: false, message: 'Invalid report type' });
     }
@@ -1352,6 +1816,17 @@ exports.exportReport = async (req, res, next) => {
           break;
         case 'rooms':
           row = [item.room_number, item.floor, item.capacity, item.current_occupancy, item.status];
+          break;
+        case 'gatepasses':
+          row = [
+            item.student_id?.name,
+            item.student_id?.roll_no,
+            item.pass_type || item.type,
+            item.status,
+            item.reason,
+            item.departure_time || item.fromDate,
+            item.return_time || item.toDate,
+          ];
           break;
       }
       csv += row.map(v => `"${v || ''}"`).join(',') + '\n';

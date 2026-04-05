@@ -7,8 +7,23 @@ import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { asArray } from '../../utils/dataShape';
 
+const normalizeStatus = (value = '') => {
+  const raw = String(value || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+  if (raw === 'inprogress') return 'in_progress';
+  return raw;
+};
+
+const normalizePriority = (value = '') => String(value || '').toLowerCase();
+const normalizeCategory = (value = '') => String(value || '').toLowerCase();
+const formatDateTime = (value) => {
+  if (!value) return 'N/A';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleString();
+};
+
 export function AdminIssues() {
   const { data, loading, refetch } = useFetch('/admin/issues');
+  const { data: wardensResponse } = useFetch('/admin/wardens', { showToastOnError: false });
   const [showModal, setShowModal] = useState(false);
   const [selectedIssue, setSelectedIssue] = useState(null);
   const [filters, setFilters] = useState({ status: '', priority: '', category: '' });
@@ -16,6 +31,7 @@ export function AdminIssues() {
   const [submitting, setSubmitting] = useState(false);
 
   const rawIssues = asArray(data?.issues, data?.data, data);
+  const wardens = asArray(wardensResponse?.wardens, wardensResponse?.data, wardensResponse);
   const issues = useMemo(
     () =>
       rawIssues.map((issue) => {
@@ -38,12 +54,22 @@ export function AdminIssues() {
             issue.subject ||
             issue.description ||
             'Untitled issue',
-          status: issue.status,
+          status: normalizeStatus(issue.status),
+          priority: normalizePriority(issue.priority || 'medium'),
+          category: normalizeCategory(issue.category || 'other'),
+          assignedToId: issue.assigned_to?._id || issue.assigned_to || '',
+          resolvedBy: issue.resolved_by?.name || issue.resolvedBy || '',
+          response: issue.response || '',
           date: createdDate,
         };
       }),
     [rawIssues]
   );
+  const filteredIssues = issues.filter((issue) => {
+    return (!filters.status || issue.status === filters.status)
+      && (!filters.priority || issue.priority === normalizePriority(filters.priority))
+      && (!filters.category || issue.category === normalizeCategory(filters.category));
+  });
 
   const priorityVariant = {
     high: 'danger',
@@ -55,6 +81,8 @@ export function AdminIssues() {
     pending: 'warning',
     in_progress: 'info',
     resolved: 'success',
+    rejected: 'danger',
+    closed: 'neutral',
   };
 
   const columns = [
@@ -65,21 +93,17 @@ export function AdminIssues() {
     {
       key: 'priority',
       label: 'Priority',
-      render: (priority) => <Badge variant={priorityVariant[priority]}>{priority}</Badge>
+      render: (priority) => <Badge variant={priorityVariant[priority] || 'neutral'}>{priority || 'n/a'}</Badge>
     },
     {
       key: 'status',
       label: 'Status',
-      render: (status) => <Badge variant={statusVariant[status]}>{status}</Badge>
+      render: (status) => <Badge variant={statusVariant[status] || 'neutral'}>{status || 'unknown'}</Badge>
     },
     {
       key: 'date',
       label: 'Date',
-      render: (date) => {
-        if (!date) return 'N/A';
-        const parsed = new Date(date);
-        return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleDateString();
-      }
+      render: (date) => formatDateTime(date),
     },
     {
       key: 'actions',
@@ -89,12 +113,16 @@ export function AdminIssues() {
           <button className="btn-icon" onClick={() => handleView(issue)} title="View">
             <Eye size={16} />
           </button>
-          <button className="btn-icon" onClick={() => handleUpdateClick(issue)} title="Update Status">
-            <MessageSquare size={16} />
-          </button>
-          <button className="btn-icon" onClick={() => handleAssign(issue)} title="Assign">
-            <UserCheck size={16} />
-          </button>
+          {issue.status !== 'resolved' && issue.status !== 'closed' && (
+            <>
+              <button className="btn-icon" onClick={() => handleUpdateClick(issue)} title="Update Status">
+                <MessageSquare size={16} />
+              </button>
+              <button className="btn-icon" onClick={() => handleAssign(issue)} title="Assign">
+                <UserCheck size={16} />
+              </button>
+            </>
+          )}
         </div>
       )
     }
@@ -102,17 +130,31 @@ export function AdminIssues() {
 
   const handleView = (issue) => {
     setSelectedIssue(issue);
+    setUpdateData({
+      status: normalizeStatus(issue.status),
+      response: issue.response || '',
+      assignTo: issue.assignedToId || '',
+    });
     setShowModal(true);
   };
 
   const handleUpdateClick = (issue) => {
     setSelectedIssue(issue);
-    setUpdateData({ status: issue.status, response: '', assignTo: '' });
+    setUpdateData({
+      status: normalizeStatus(issue.status),
+      response: issue.response || '',
+      assignTo: issue.assignedToId || '',
+    });
     setShowModal(true);
   };
 
   const handleAssign = (issue) => {
     setSelectedIssue(issue);
+    setUpdateData({
+      status: normalizeStatus(issue.status),
+      response: issue.response || '',
+      assignTo: issue.assignedToId || '',
+    });
     setShowModal(true);
   };
 
@@ -120,14 +162,20 @@ export function AdminIssues() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api.put(`/admin/issues/${selectedIssue._id}`, updateData);
+      const payload = {
+        status: normalizeStatus(updateData.status),
+        response: updateData.response,
+        assignedTo: updateData.assignTo || undefined,
+      };
+
+      await api.put(`/admin/issues/${selectedIssue._id}`, payload);
+      await refetch();
       toast.success('Issue updated successfully');
+      setShowModal(false);
     } catch (error) {
-      toast.error('Failed to update issue');
+      toast.error(error.response?.data?.message || 'Failed to update issue');
     } finally {
       setSubmitting(false);
-      setShowModal(false);
-      refetch();
     }
   };
 
@@ -143,7 +191,7 @@ export function AdminIssues() {
     <div className="page-body">
       {/* Header */}
       <div className="page-header">
-        <h2 className="page-title">Issues Management</h2>
+        <h2 className="page-title">Issue Management</h2>
       </div>
 
       {/* Filters */}
@@ -152,7 +200,7 @@ export function AdminIssues() {
           <select value={filters.status} onChange={(e) => setFilters(f => ({ ...f, status: e.target.value }))}>
             <option value="">All Status</option>
             <option value="pending">Pending</option>
-            <option value="in-progress">In Progress</option>
+            <option value="in_progress">In Progress</option>
             <option value="resolved">Resolved</option>
           </select>
           <select value={filters.priority} onChange={(e) => setFilters(f => ({ ...f, priority: e.target.value }))}>
@@ -174,7 +222,7 @@ export function AdminIssues() {
 
       {/* Table */}
       <div className="section-card">
-        <DataTable columns={columns} data={issues} emptyMessage="No issues found" />
+        <DataTable columns={columns} data={filteredIssues} emptyMessage="No issues found" />
       </div>
 
       {/* Update Modal */}
@@ -185,20 +233,26 @@ export function AdminIssues() {
               <h4>{selectedIssue.title}</h4>
               <div className="issue-meta">
                 <span>{selectedIssue.student} · {selectedIssue.room}</span>
-                <Badge variant={priorityVariant[selectedIssue.priority]}>{selectedIssue.priority}</Badge>
+                <Badge variant={priorityVariant[selectedIssue.priority] || 'neutral'}>{selectedIssue.priority || 'n/a'}</Badge>
               </div>
             </div>
 
             <div className="form-group">
               <label className="form-label">Status</label>
-              <select
-                value={updateData.status}
-                onChange={(e) => setUpdateData(d => ({ ...d, status: e.target.value }))}
-              >
-                <option value="pending">Pending</option>
-                <option value="in_progress">In Progress</option>
-                <option value="resolved">Resolved</option>
-              </select>
+              {(selectedIssue.status === 'resolved' || selectedIssue.status === 'closed') ? (
+                <input value={selectedIssue.status} readOnly />
+              ) : (
+                <select
+                  value={updateData.status}
+                  onChange={(e) => setUpdateData(d => ({ ...d, status: e.target.value }))}
+                >
+                  <option value="pending">Pending</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="closed">Closed</option>
+                </select>
+              )}
             </div>
 
             <div className="form-group">
@@ -213,21 +267,44 @@ export function AdminIssues() {
 
             <div className="form-group">
               <label className="form-label">Assign To Warden</label>
-              <select
-                value={updateData.assignTo}
-                onChange={(e) => setUpdateData(d => ({ ...d, assignTo: e.target.value }))}
-              >
-                <option value="">Select Warden</option>
-                <option value="warden1">Dr. Priya Singh (Block A)</option>
-                <option value="warden2">Mr. Raj Kumar (Block B)</option>
-              </select>
+              {(selectedIssue.status === 'resolved' || selectedIssue.status === 'closed') ? (
+                <input
+                  value={
+                    wardens.find((warden) => String(warden._id) === String(updateData.assignTo))?.name
+                    || 'Not Assigned'
+                  }
+                  readOnly
+                />
+              ) : (
+                <select
+                  value={updateData.assignTo}
+                  onChange={(e) => setUpdateData(d => ({ ...d, assignTo: e.target.value }))}
+                >
+                  <option value="">Select Warden</option>
+                  {wardens.map((warden) => (
+                    <option key={warden._id} value={warden._id}>
+                      {warden.name}{warden.block ? ` (Block ${warden.block})` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Resolved By</label>
+              <input
+                value={selectedIssue.resolvedBy || 'Not resolved yet'}
+                readOnly
+              />
             </div>
 
             <div className="modal-actions">
               <button type="button" className="btn-secondary" onClick={() => setShowModal(false)}>Cancel</button>
-              <button type="submit" className="btn-primary" disabled={submitting}>
-                {submitting ? 'Updating...' : 'Update Issue'}
-              </button>
+              {(selectedIssue.status !== 'resolved' && selectedIssue.status !== 'closed') && (
+                <button type="submit" className="btn-primary" disabled={submitting}>
+                  {submitting ? 'Updating...' : 'Update Issue'}
+                </button>
+              )}
             </div>
           </form>
         )}

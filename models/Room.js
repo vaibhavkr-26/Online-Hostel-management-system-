@@ -39,7 +39,7 @@ const RoomSchema = new mongoose.Schema(
     }],
     status: {
       type: String,
-      enum: ["available", "occupied", "maintenance"],
+      enum: ["available", "unavailable", "occupied", "maintenance"],
       default: "available",
     },
     monthly_rent: {

@@ -21,28 +21,50 @@ export function AdminDashboard() {
   const [showStudentModal, setShowStudentModal] = useState(false);
   const [showRoomModal, setShowRoomModal] = useState(false);
   const [showNoticeModal, setShowNoticeModal] = useState(false);
-  const [showFeeModal, setShowFeeModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Form states
   const [studentForm, setStudentForm] = useState({
-    name: '', email: '', contact: '', roll_no: '', course: '', year: 1, room_id: ''
+    name: '', email: '', contact: '', roll_no: '', course: '', year: 1, semester: 1, room_id: ''
   });
   const [roomForm, setRoomForm] = useState({
-    student_id: '', room_id: ''
+    roll_no: '', room_no: '', block: ''
   });
   const [noticeForm, setNoticeForm] = useState({
     title: '', body: '', priority: 'medium', target_role: 'all'
   });
-  const [feeForm, setFeeForm] = useState({
-    student_id: '', amount: '', description: '', due_date: ''
-  });
+  const stats = data?.data?.stats || {};
+  const rawRecentComplaints = asArray(data?.data?.recent_complaints);
+  const rawRecentPasses = asArray(data?.data?.recent_gate_passes);
+  const monthlyFees = asArray(data?.data?.monthlyFees, data?.monthlyFees);
 
   const dashboard = {
-    ...(data || {}),
-    roomDistribution: asArray(data?.roomDistribution),
-    recentActivity: asArray(data?.recentActivity),
-    monthlyFees: asArray(data?.monthlyFees),
+    totalStudents: Number(stats.total_students || 0),
+    totalRooms: Number(stats.total_rooms || 0),
+    roomsOccupied: Number(stats.occupied_rooms || 0),
+    pendingIssues: Number(stats.pending_complaints || 0),
+    feesCollected: Number(stats.fees_collected || 0),
+    roomDistribution: [
+      { name: 'Occupied', value: Number(stats.occupied_rooms || 0) },
+      { name: 'Available', value: Number(stats.available_rooms || 0) },
+    ],
+    monthlyFees,
+    recentActivity: [
+      ...rawRecentComplaints.map((item) => ({
+        id: `issue-${item._id}`,
+        type: 'issue',
+        message: `${item.student_id?.name || 'Student'} raised ${item.category || 'an issue'}`,
+        ts: new Date(item.createdAt || item.created_at || Date.now()).getTime(),
+        time: dayjs(item.createdAt || item.created_at).fromNow(),
+      })),
+      ...rawRecentPasses.map((item) => ({
+        id: `pass-${item._id}`,
+        type: 'pass',
+        message: `${item.student_id?.name || 'Student'} requested gate pass`,
+        ts: new Date(item.createdAt || item.created_at || Date.now()).getTime(),
+        time: dayjs(item.createdAt || item.created_at).fromNow(),
+      })),
+    ].sort((a, b) => b.ts - a.ts).slice(0, 8),
   };
 
   if (loading) {
@@ -162,7 +184,7 @@ export function AdminDashboard() {
         <div className="section-card__header">
           <span className="section-card__title">Recent Activity</span>
         </div>
-        <div className="activity-list">
+        <div className="activity-list list-scroll">
           {dashboard.recentActivity.map((activity) => (
             <div key={activity.id} className="activity-item">
               <div className="activity-avatar">
@@ -206,7 +228,7 @@ export function AdminDashboard() {
       </div>
 
       {/* Add Student Modal */}
-      <Modal show={showStudentModal} onClose={() => setShowStudentModal(false)} title="Add New Student">
+      <Modal isOpen={showStudentModal} onClose={() => setShowStudentModal(false)} title="Add New Student">
         <form onSubmit={handleAddStudent} className="form">
           <div className="form-group">
             <label>Full Name *</label>
@@ -263,19 +285,34 @@ export function AdminDashboard() {
               />
             </div>
           </div>
-          <div className="form-group">
-            <label>Year *</label>
-            <select
-              className="form-control"
-              value={studentForm.year}
-              onChange={(e) => setStudentForm({ ...studentForm, year: parseInt(e.target.value) })}
-              required
-            >
-              <option value={1}>1st Year</option>
-              <option value={2}>2nd Year</option>
-              <option value={3}>3rd Year</option>
-              <option value={4}>4th Year</option>
-            </select>
+          <div className="form-row">
+            <div className="form-group">
+              <label>Year *</label>
+              <select
+                className="form-control"
+                value={studentForm.year}
+                onChange={(e) => setStudentForm({ ...studentForm, year: parseInt(e.target.value) })}
+                required
+              >
+                <option value={1}>1st Year</option>
+                <option value={2}>2nd Year</option>
+                <option value={3}>3rd Year</option>
+                <option value={4}>4th Year</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Semester *</label>
+              <select
+                className="form-control"
+                value={studentForm.semester}
+                onChange={(e) => setStudentForm({ ...studentForm, semester: parseInt(e.target.value) })}
+                required
+              >
+                {Array.from({ length: 12 }, (_, index) => (
+                  <option key={index + 1} value={index + 1}>{`Semester ${index + 1}`}</option>
+                ))}
+              </select>
+            </div>
           </div>
           <div className="modal-actions">
             <button type="button" className="btn btn--secondary" onClick={() => setShowStudentModal(false)}>
@@ -289,31 +326,45 @@ export function AdminDashboard() {
       </Modal>
 
       {/* Allot Room Modal */}
-      <Modal show={showRoomModal} onClose={() => setShowRoomModal(false)} title="Allot Room to Student">
+      <Modal isOpen={showRoomModal} onClose={() => setShowRoomModal(false)} title="Allot Room to Student">
         <form onSubmit={handleAllotRoom} className="form">
           <div className="form-group">
-            <label>Student ID *</label>
+            <label>Student Roll Number *</label>
             <input
               type="text"
               className="form-control"
-              placeholder="Enter student ID or roll number"
-              value={roomForm.student_id}
-              onChange={(e) => setRoomForm({ ...roomForm, student_id: e.target.value })}
+              placeholder="Enter student roll number (e.g., CSE2021001)"
+              value={roomForm.roll_no}
+              onChange={(e) => setRoomForm({ ...roomForm, roll_no: e.target.value })}
               required
             />
-            <small className="form-hint">Tip: Go to Students page to see student IDs</small>
+            <small className="form-hint">Use the student's roll number</small>
           </div>
           <div className="form-group">
-            <label>Room ID *</label>
+            <label>Room Number *</label>
             <input
               type="text"
               className="form-control"
-              placeholder="Enter room ID"
-              value={roomForm.room_id}
-              onChange={(e) => setRoomForm({ ...roomForm, room_id: e.target.value })}
+              placeholder="Enter room number (e.g., A205)"
+              value={roomForm.room_no}
+              onChange={(e) => setRoomForm({ ...roomForm, room_no: e.target.value })}
               required
             />
-            <small className="form-hint">Tip: Go to Rooms page to see available rooms</small>
+            <small className="form-hint">Use room number instead of internal room ID</small>
+          </div>
+          <div className="form-group">
+            <label>Block (Optional)</label>
+            <select
+              className="form-control"
+              value={roomForm.block}
+              onChange={(e) => setRoomForm({ ...roomForm, block: e.target.value })}
+            >
+              <option value="">Auto detect by room number</option>
+              <option value="A">Block A</option>
+              <option value="B">Block B</option>
+              <option value="C">Block C</option>
+              <option value="D">Block D</option>
+            </select>
           </div>
           <div className="modal-actions">
             <button type="button" className="btn btn--secondary" onClick={() => setShowRoomModal(false)}>
@@ -327,7 +378,7 @@ export function AdminDashboard() {
       </Modal>
 
       {/* Post Notice Modal */}
-      <Modal show={showNoticeModal} onClose={() => setShowNoticeModal(false)} title="Post New Notice">
+      <Modal isOpen={showNoticeModal} onClose={() => setShowNoticeModal(false)} title="Post New Notice">
         <form onSubmit={handlePostNotice} className="form">
           <div className="form-group">
             <label>Title *</label>
@@ -397,7 +448,7 @@ export function AdminDashboard() {
       await api.post('/admin/students', studentForm);
       toast.success('Student added successfully');
       setShowStudentModal(false);
-      setStudentForm({ name: '', email: '', contact: '', roll_no: '', course: '', year: 1, room_id: '' });
+      setStudentForm({ name: '', email: '', contact: '', roll_no: '', course: '', year: 1, semester: 1, room_id: '' });
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to add student');
     } finally {
@@ -409,10 +460,14 @@ export function AdminDashboard() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api.put(`/admin/students/${roomForm.student_id}`, { room_id: roomForm.room_id });
+      await api.post('/admin/students/allot-room', {
+        roll_no: roomForm.roll_no,
+        room_no: roomForm.room_no,
+        block: roomForm.block || undefined,
+      });
       toast.success('Room allotted successfully');
       setShowRoomModal(false);
-      setRoomForm({ student_id: '', room_id: '' });
+      setRoomForm({ roll_no: '', room_no: '', block: '' });
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to allot room');
     } finally {
@@ -424,7 +479,13 @@ export function AdminDashboard() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api.post('/notices', noticeForm);
+      await api.post('/notices', {
+        title: noticeForm.title,
+        message: noticeForm.body,
+        body: noticeForm.body,
+        priority: noticeForm.priority,
+        target_role: noticeForm.target_role,
+      });
       toast.success('Notice posted successfully');
       setShowNoticeModal(false);
       setNoticeForm({ title: '', body: '', priority: 'medium', target_role: 'all' });

@@ -21,9 +21,16 @@ export function useSocket() {
 
     socket.on('connect', () => {
       const role = user.role;
-      const id = user.id || user._id;
+      const id = role === 'student'
+        ? (user.student_id || user.id || user._id)
+        : (user.id || user._id);
       const block = user.block;
       socket.emit('join', { role, id, block });
+
+      // Keep compatibility with legacy server emits that may still target user id room.
+      if (role === 'student' && user.id && user.student_id && String(user.id) !== String(user.student_id)) {
+        socket.emit('join', { role, id: user.id, block });
+      }
     });
 
     socket.on('newNotice', () => {
@@ -44,6 +51,15 @@ export function useSocket() {
 
     socket.on('feeUpdated', () => {
       toast('💰 Fee payment reminder', { icon: '⚠️' });
+    });
+
+    socket.on('feeReminder', (payload) => {
+      toast(payload?.message || 'New fee reminder received', { icon: '⚠️' });
+      window.dispatchEvent(
+        new CustomEvent('hostilerz:data-updated', {
+          detail: { type: 'fee_reminder', ...(payload || {}) },
+        })
+      );
     });
 
     socket.on('newComplaint', (issue) => {

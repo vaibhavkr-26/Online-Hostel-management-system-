@@ -1,13 +1,11 @@
 // src/pages/admin/AdminMess.jsx
 import React, { useEffect, useState } from 'react';
-import { Save, Users } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { useFetch } from '../../hooks/useFetch';
-import { Badge, LoadingSkeleton } from '../../components/shared';
+import { LoadingSkeleton } from '../../components/shared';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { asMealItems, asMenuDays } from '../../utils/dataShape';
-
-const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function AdminMess() {
   const { data, loading, refetch } = useFetch('/mess/menu');
@@ -15,8 +13,6 @@ export function AdminMess() {
   const [saving, setSaving] = useState(false);
 
   const [menu, setMenu] = useState([]);
-
-  const stats = data?.stats || {};
 
   useEffect(() => {
     const apiMenu = asMenuDays(data).map((day) => ({
@@ -59,22 +55,6 @@ export function AdminMess() {
 
   return (
     <div className="page-body">
-      {/* Stats */}
-      <div className="stat-row">
-        <div className="stat-card">
-          <span className="stat-label">Full Board</span>
-          <span className="stat-value" style={{ color: 'var(--accent-emerald)' }}>{stats.fullBoard || 0}</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">Partial</span>
-          <span className="stat-value" style={{ color: 'var(--accent-amber)' }}>{stats.partial || 0}</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">No Subscription</span>
-          <span className="stat-value" style={{ color: 'var(--text-muted)' }}>{stats.none || 0}</span>
-        </div>
-      </div>
-
       {/* Header */}
       <div className="page-header">
         <h2 className="page-title">Mess Menu Editor</h2>

@@ -29,7 +29,6 @@ import AdminStudentDetail from './pages/admin/AdminStudentDetail';
 import AdminRooms from './pages/admin/AdminRooms';
 import AdminFees from './pages/admin/AdminFees';
 import AdminIssues from './pages/admin/AdminIssues';
-import AdminGatePasses from './pages/admin/AdminGatePasses';
 import AdminMess from './pages/admin/AdminMess';
 import AdminNotices from './pages/admin/AdminNotices';
 import AdminWardens from './pages/admin/AdminWardens';
@@ -80,7 +79,6 @@ const router = createBrowserRouter([
       { path: 'rooms', element: <AdminRooms /> },
       { path: 'fees', element: <AdminFees /> },
       { path: 'issues', element: <AdminIssues /> },
-      { path: 'gatepasses', element: <AdminGatePasses /> },
       { path: 'mess', element: <AdminMess /> },
       { path: 'notices', element: <AdminNotices /> },
       { path: 'wardens', element: <AdminWardens /> },

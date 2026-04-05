@@ -1,11 +1,23 @@
 // src/pages/warden/WardenIssues.jsx
 import React, { useState } from 'react';
-import { Clock, CheckCircle, MessageSquare } from 'lucide-react';
+import { CheckCircle, MessageSquare } from 'lucide-react';
 import { useFetch } from '../../hooks/useFetch';
 import { Badge, Modal, EmptyState, LoadingSkeleton } from '../../components/shared';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { asArray } from '../../utils/dataShape';
+
+const normalizeStatus = (value = '') => {
+  const raw = String(value || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+  if (raw === 'inprogress') return 'in_progress';
+  return raw;
+};
+
+const formatDateTime = (value) => {
+  if (!value) return 'N/A';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'N/A' : parsed.toLocaleString();
+};
 
 export function WardenIssues() {
   const { data, loading, refetch } = useFetch('/warden/issues');
@@ -15,9 +27,12 @@ export function WardenIssues() {
   const [response, setResponse] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const issues = asArray(data?.issues, data?.data, data);
+  const issues = asArray(data?.issues, data?.data, data).map((issue) => ({
+    ...issue,
+    status: normalizeStatus(issue.status),
+  }));
 
-  const filteredIssues = issues.filter(i => filter === 'all' || i.status === filter);
+  const filteredIssues = issues.filter((issue) => filter === 'all' || issue.status === filter);
 
   const priorityColors = {
     high: 'var(--accent-rose)',
@@ -27,14 +42,14 @@ export function WardenIssues() {
 
   const statusVariant = {
     pending: 'warning',
-    'in-progress': 'info',
+    in_progress: 'info',
     resolved: 'success',
   };
 
   const handleStatusChange = async (issueId, newStatus) => {
     try {
       await api.patch(`/warden/issues/${issueId}/status`, { status: newStatus });
-      toast.success(`Issue marked as ${newStatus}`);
+      toast.success(`Issue marked as ${newStatus.replace('_', ' ')}`);
       refetch();
     } catch (error) {
       toast.error('Failed to update status');
@@ -75,7 +90,7 @@ export function WardenIssues() {
       {/* Filters */}
       <div className="section-card">
         <div className="filter-tabs">
-          {['pending', 'in-progress', 'resolved', 'all'].map((f) => (
+          {['pending', 'in_progress', 'resolved', 'all'].map((f) => (
             <button
               key={f}
               className={`filter-tab ${filter === f ? 'filter-tab--active' : ''}`}
@@ -94,7 +109,7 @@ export function WardenIssues() {
           description={`No ${filter} issues found.`}
         />
       ) : (
-        <div className="issues-list">
+        <div className="issues-list list-scroll">
           {filteredIssues.map((issue) => (
             <div
               key={issue._id}
@@ -103,7 +118,9 @@ export function WardenIssues() {
             >
               <div className="issue-card__header">
                 <h3 className="issue-card__title">{issue.title}</h3>
-                <Badge variant={statusVariant[issue.status]}>{issue.status}</Badge>
+                <Badge variant={statusVariant[issue.status] || 'neutral'}>
+                  {String(issue.status || 'unknown').replace('_', ' ')}
+                </Badge>
               </div>
               <div className="issue-card__meta">
                 <span>{issue.student}</span>
@@ -115,19 +132,18 @@ export function WardenIssues() {
               <p className="issue-card__description">{issue.description}</p>
               <div className="issue-card__footer">
                 <div className="issue-card__date">
-                  <Clock size={12} />
-                  <span>{new Date(issue.createdAt).toLocaleDateString()}</span>
+                  <span>{formatDateTime(issue.createdAt || issue.created_at)}</span>
                 </div>
-                <div className="issue-card__actions">
+                <div className="issue-card__actions issue-card__actions--warden">
                   {issue.status === 'pending' && (
                     <button
                       className="btn-secondary btn-sm"
-                      onClick={() => handleStatusChange(issue._id, 'in-progress')}
+                      onClick={() => handleStatusChange(issue._id, 'in_progress')}
                     >
                       Mark In Progress
                     </button>
                   )}
-                  {issue.status === 'in-progress' && (
+                  {(issue.status === 'pending' || issue.status === 'in_progress') && (
                     <button
                       className="btn-primary btn-sm"
                       onClick={() => handleStatusChange(issue._id, 'resolved')}

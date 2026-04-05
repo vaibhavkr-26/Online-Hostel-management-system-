@@ -25,7 +25,6 @@ const adminNav = [
   { path: '/admin/rooms', icon: Building2, label: 'Rooms' },
   { path: '/admin/fees', icon: CreditCard, label: 'Fees' },
   { path: '/admin/issues', icon: AlertCircle, label: 'Issues' },
-  { path: '/admin/gatepasses', icon: FileText, label: 'Gate Passes' },
   { path: '/admin/mess', icon: Utensils, label: 'Mess Menu' },
   { path: '/admin/notices', icon: Bell, label: 'Notices' },
   { path: '/admin/wardens', icon: Users, label: 'Wardens' },

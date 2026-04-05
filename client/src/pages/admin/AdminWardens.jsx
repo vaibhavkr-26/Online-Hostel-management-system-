@@ -9,15 +9,20 @@ import { asArray } from '../../utils/dataShape';
 
 export function AdminWardens() {
   const { data, loading, refetch } = useFetch('/admin/wardens');
+  const emptyForm = { name: '', email: '', password: '', phone: '', block: '' };
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [selectedWarden, setSelectedWarden] = useState(null);
-  const [formData, setFormData] = useState({
-    name: '', email: '', password: '', phone: '', block: ''
-  });
+  const [formData, setFormData] = useState(emptyForm);
   const [submitting, setSubmitting] = useState(false);
 
-  const wardens = asArray(data?.wardens, data?.data, data);
+  const wardens = asArray(data?.wardens, data?.data, data).map((warden) => ({
+    ...warden,
+    warden_id: warden.warden_id || warden.wardenId || 'N/A',
+    active: typeof warden.active === 'boolean'
+      ? warden.active
+      : (typeof warden.is_active === 'boolean' ? warden.is_active : true),
+  }));
 
   const columns = [
     {
@@ -37,12 +42,7 @@ export function AdminWardens() {
       label: 'Block Assigned',
       render: (block) => block ? <Badge variant="info">Block {block}</Badge> : <span className="text-muted">Unassigned</span>
     },
-    {
-      key: 'studentsCount',
-      label: 'Students',
-      sortable: true,
-      render: (count) => count || 0
-    },
+    { key: 'warden_id', label: 'Warden ID', sortable: true },
     {
       key: 'active',
       label: 'Status',
@@ -71,15 +71,26 @@ export function AdminWardens() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      const payload = {
+        name: String(formData.name || '').trim(),
+        email: String(formData.email || '').trim(),
+        phone: String(formData.phone || '').trim(),
+        block: String(formData.block || '').trim().toUpperCase(),
+      };
+
       if (selectedWarden) {
-        await api.put(`/admin/wardens/${selectedWarden._id}`, formData);
+        await api.put(`/admin/wardens/${selectedWarden._id}`, payload);
         toast.success('Warden updated');
       } else {
-        await api.post('/admin/wardens', formData);
-        toast.success('Warden added');
+        const response = await api.post('/admin/wardens', {
+          ...payload,
+          password: formData.password,
+        });
+        const createdWardenId = response?.data?.data?.warden_id || response?.data?.warden?.warden_id;
+        toast.success(createdWardenId ? `Warden added (${createdWardenId})` : 'Warden added');
       }
       setShowAddModal(false);
-      setFormData({ name: '', email: '', password: '', phone: '', block: '' });
+      setFormData(emptyForm);
       setSelectedWarden(null);
       refetch();
     } catch (error) {
@@ -91,13 +102,25 @@ export function AdminWardens() {
 
   const handleEdit = (warden) => {
     setSelectedWarden(warden);
-    setFormData({ ...warden, password: '' });
+    setFormData({
+      name: warden.name || '',
+      email: warden.email || '',
+      password: '',
+      phone: warden.phone || '',
+      block: warden.block || '',
+    });
     setShowAddModal(true);
   };
 
   const handleAssignBlock = (warden) => {
     setSelectedWarden(warden);
-    setFormData({ ...warden, password: '' });
+    setFormData({
+      name: warden.name || '',
+      email: warden.email || '',
+      password: '',
+      phone: warden.phone || '',
+      block: warden.block || '',
+    });
     setShowAddModal(true);
   };
 
@@ -135,7 +158,7 @@ export function AdminWardens() {
       {/* Header */}
       <div className="page-header">
         <h2 className="page-title">Wardens</h2>
-        <button className="btn-primary" onClick={() => { setSelectedWarden(null); setShowAddModal(true); }}>
+        <button className="btn-primary" onClick={() => { setSelectedWarden(null); setFormData(emptyForm); setShowAddModal(true); }}>
           <Plus size={18} />
           <span>Add Warden</span>
         </button>
@@ -149,7 +172,7 @@ export function AdminWardens() {
       {/* Add/Edit Modal */}
       <Modal
         isOpen={showAddModal}
-        onClose={() => { setShowAddModal(false); setSelectedWarden(null); }}
+        onClose={() => { setShowAddModal(false); setSelectedWarden(null); setFormData(emptyForm); }}
         title={selectedWarden ? 'Edit Warden' : 'Add Warden'}
       >
         <form className="modal-form" onSubmit={handleSubmit}>
@@ -174,7 +197,7 @@ export function AdminWardens() {
             </div>
             <div className="form-group">
               <label className="form-label">Assign Block</label>
-              <select name="block" value={formData.block || ''} onChange={handleChange}>
+              <select name="block" value={formData.block || ''} onChange={handleChange} required>
                 <option value="">Not Assigned</option>
                 <option value="A">Block A</option>
                 <option value="B">Block B</option>
@@ -182,8 +205,13 @@ export function AdminWardens() {
               </select>
             </div>
           </div>
+          {!selectedWarden && (
+            <p className="text-muted" style={{ marginTop: 0 }}>
+              Warden ID will be auto-generated by the system.
+            </p>
+          )}
           <div className="modal-actions">
-            <button type="button" className="btn-secondary" onClick={() => setShowAddModal(false)}>Cancel</button>
+            <button type="button" className="btn-secondary" onClick={() => { setShowAddModal(false); setSelectedWarden(null); setFormData(emptyForm); }}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={submitting}>
               {submitting ? 'Saving...' : selectedWarden ? 'Update' : 'Add Warden'}
             </button>

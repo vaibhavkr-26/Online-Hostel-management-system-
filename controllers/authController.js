@@ -190,7 +190,25 @@ exports.login = [
 // ── GET /api/auth/me ──────────────────────────────────────────────────────────
 exports.getMe = async (req, res, next) => {
   try {
-    res.json({ success: true, user: req.user });
+    const payload = {
+      id: req.user._id,
+      name: req.user.name,
+      role: req.user.role,
+      block: req.user.block || null,
+      profile_pic: req.user.profile_pic || null,
+    };
+
+    if (req.user.role === "student") {
+      const studentProfile = await Student.findOne({ user_id: req.user._id }).select("_id roll_no");
+      if (studentProfile?._id) payload.student_id = studentProfile._id;
+      payload.roll_no = studentProfile?.roll_no || req.user.roll_no || null;
+    } else if (req.user.role === "admin") {
+      payload.admin_id = req.user.admin_id || null;
+    } else if (req.user.role === "warden") {
+      payload.warden_id = req.user.warden_id || null;
+    }
+
+    res.json({ success: true, user: payload });
   } catch (err) {
     next(err);
   }
@@ -265,7 +283,13 @@ exports.refresh = async (req, res, next) => {
         role: user.role,
         block: user.block || null,
         profile_pic: user.profile_pic || null,
-      },
+        ...(user.role === "student" ? {
+          student_id: (await Student.findOne({ user_id: user._id }).select("_id"))?._id || null,
+          roll_no: user.roll_no || null,
+        } : {}),
+        ...(user.role === "admin" ? { admin_id: user.admin_id || null } : {}),
+        ...(user.role === "warden" ? { warden_id: user.warden_id || null } : {}),
+      }
     });
   } catch (err) {
     return res.status(401).json({ success: false, message: "Invalid token" });

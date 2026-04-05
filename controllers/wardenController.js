@@ -132,7 +132,7 @@ exports.getOverview = async (req, res, next) => {
 exports.getGatePasses = async (req, res, next) => {
   try {
     // Wardens can see all passes (global visibility for testing flow)
-    const { status = "pending", page = 1, limit = 50 } = req.query;
+    const { status = "all", page = 1, limit = 50 } = req.query;
 
     const filter = {};
     if (status !== "all") {
@@ -170,9 +170,26 @@ exports.getGatePasses = async (req, res, next) => {
       };
     });
 
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const startOfWeek = new Date(startOfToday);
+    startOfWeek.setDate(startOfWeek.getDate() - 7);
+
+    const stats = normalizedRows.reduce(
+      (acc, pass) => {
+        const actionDate = new Date(pass.approved_at || pass.updatedAt || pass.createdAt || pass.created_at || 0);
+        if (pass.status === "pending") acc.pending += 1;
+        if (pass.status === "approved" && actionDate >= startOfToday) acc.approvedToday += 1;
+        if (pass.status === "rejected" && actionDate >= startOfWeek) acc.rejectedWeek += 1;
+        return acc;
+      },
+      { pending: 0, approvedToday: 0, rejectedWeek: 0 }
+    );
+
     res.json({
       success: true,
       data: normalizedRows,
+      stats,
       pagination: { total: count, page: parseInt(page), limit: parseInt(limit) },
     });
   } catch (err) {
@@ -284,6 +301,12 @@ exports.rejectGatePass = async (req, res, next) => {
       status: "rejected",
       warden_remarks: remarks || "Rejected by warden.",
     });
+
+    const io = req.app.get("io");
+    io?.to("warden_room").emit("dataUpdated", { type: "gatepass_rejected", pass_id: updatedPass._id });
+    if (req.user?.block) {
+      io?.to(`warden_${req.user.block}`).emit("dataUpdated", { type: "gatepass_rejected", pass_id: updatedPass._id });
+    }
 
     res.json({ success: true, message: "Gate pass rejected.", data: updatedPass });
   } catch (err) {
@@ -576,6 +599,10 @@ exports.approveGatePassById = async (req, res, next) => {
       approved_by: req.user.name,
       warden_remarks: remarks || "Approved",
     });
+    io?.to("warden_room").emit("dataUpdated", { type: "gatepass_approved", pass_id: updatedPass._id });
+    if (req.user?.block) {
+      io?.to(`warden_${req.user.block}`).emit("dataUpdated", { type: "gatepass_approved", pass_id: updatedPass._id });
+    }
 
     res.json({
       success: true,
@@ -617,6 +644,10 @@ exports.rejectGatePassById = async (req, res, next) => {
       status: "rejected",
       warden_remarks: remarks || reason || "Rejected by warden.",
     });
+    io?.to("warden_room").emit("dataUpdated", { type: "gatepass_rejected", pass_id: updatedPass._id });
+    if (req.user?.block) {
+      io?.to(`warden_${req.user.block}`).emit("dataUpdated", { type: "gatepass_rejected", pass_id: updatedPass._id });
+    }
 
     res.json({ success: true, message: "Gate pass rejected.", data: updatedPass });
   } catch (err) {
@@ -679,15 +710,45 @@ exports.updateIssueStatus = async (req, res, next) => {
       ...(response && { response }),
       ...(status === 'resolved' && { resolved_at: new Date() })
     };
+    if (status === 'resolved') {
+      updateData.resolved_by = req.user.id;
+    } else if (status) {
+      updateData.resolved_by = null;
+    }
 
     const issue = await Complaint.findByIdAndUpdate(
       req.params.id,
       updateData,
       { new: true }
-    ).populate({ path: 'student_id', select: 'name room_number', strictPopulate: false });
+    ).populate({ path: 'student_id', select: 'name room_number', strictPopulate: false })
+      .populate({ path: 'resolved_by', select: 'name role', strictPopulate: false });
 
     if (!issue) {
       return res.status(404).json({ success: false, message: "Issue not found" });
+    }
+
+    const io = req.app.get("io");
+    const realtimePayload = {
+      type: "complaint_updated",
+      complaint_id: issue._id,
+      status: issue.status,
+      response: issue.response || "",
+    };
+
+    // Student-facing status update.
+    if (issue.student_id?._id) {
+      io?.to(`student_${issue.student_id._id}`).emit("complaintUpdated", {
+        complaint_id: issue._id,
+        status: issue.status,
+      });
+      io?.to(`student_${issue.student_id._id}`).emit("dataUpdated", realtimePayload);
+    }
+
+    // Refresh admin + all wardens.
+    io?.to("admin_room").emit("dataUpdated", realtimePayload);
+    io?.to("warden_room").emit("dataUpdated", realtimePayload);
+    if (req.user?.block) {
+      io?.to(`warden_${req.user.block}`).emit("dataUpdated", realtimePayload);
     }
 
     res.json({ success: true, message: `Issue ${status}`, data: issue, issue });
@@ -714,17 +775,45 @@ exports.respondToIssue = async (req, res, next) => {
 
     if (status) {
       updateData.status = status;
-      if (status === 'resolved') updateData.resolved_at = new Date();
+      if (status === 'resolved') {
+        updateData.resolved_at = new Date();
+        updateData.resolved_by = req.user.id;
+      } else {
+        updateData.resolved_by = null;
+      }
     }
 
     const issue = await Complaint.findByIdAndUpdate(
       req.params.id,
       updateData,
       { new: true }
-    ).populate({ path: 'student_id', select: 'name room_number', strictPopulate: false });
+    ).populate({ path: 'student_id', select: 'name room_number', strictPopulate: false })
+      .populate({ path: 'resolved_by', select: 'name role', strictPopulate: false });
 
     if (!issue) {
       return res.status(404).json({ success: false, message: "Issue not found" });
+    }
+
+    const io = req.app.get("io");
+    const realtimePayload = {
+      type: "complaint_updated",
+      complaint_id: issue._id,
+      status: issue.status,
+      response: issue.response || "",
+    };
+
+    if (issue.student_id?._id) {
+      io?.to(`student_${issue.student_id._id}`).emit("complaintUpdated", {
+        complaint_id: issue._id,
+        status: issue.status,
+      });
+      io?.to(`student_${issue.student_id._id}`).emit("dataUpdated", realtimePayload);
+    }
+
+    io?.to("admin_room").emit("dataUpdated", realtimePayload);
+    io?.to("warden_room").emit("dataUpdated", realtimePayload);
+    if (req.user?.block) {
+      io?.to(`warden_${req.user.block}`).emit("dataUpdated", realtimePayload);
     }
 
     res.json({ success: true, message: "Response added to issue", data: issue, issue });

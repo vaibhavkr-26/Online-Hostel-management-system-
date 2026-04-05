@@ -6,11 +6,18 @@ import { Badge, LoadingSkeleton } from '../../components/shared';
 import { asArray, formatDate } from '../../utils/dataShape';
 
 export function WardenDashboard() {
-  const { data, loading } = useFetch('/warden/dashboard');
+  const { data, loading } = useFetch('/warden/overview');
 
-  const dashboard = data?.data || data || {};
-  const outStudents = asArray(dashboard.outStudents);
-  const pendingIssuesList = asArray(dashboard.pendingIssuesList);
+  const payload = data?.data || data || {};
+  const stats = payload.stats || {};
+  const dashboard = {
+    myStudents: Number(stats.total_students || 0),
+    pendingIssues: Number(stats.pending_issues || 0),
+    todayPasses: Number(stats.pending_gate_passes || 0),
+    block: payload.block || '-',
+  };
+  const outStudents = asArray(payload.outStudents, payload.out_students);
+  const pendingIssuesList = asArray(payload.pendingIssuesList, payload.pending_issues_list);
 
   const priorityColors = {
     high: 'var(--accent-rose)',
@@ -75,7 +82,7 @@ export function WardenDashboard() {
           <span className="section-card__title">Today's Out Students</span>
           <Badge variant="info">{outStudents.length} students</Badge>
         </div>
-        <div className="out-students-list">
+        <div className="out-students-list list-scroll">
           {outStudents.map((student, i) => (
             <div key={i} className="out-student-item">
               <div className="out-student-avatar">{(student.name || '?')[0]}</div>
@@ -99,16 +106,16 @@ export function WardenDashboard() {
           <span className="section-card__title">Pending Issues</span>
           <Badge variant="warning">{pendingIssuesList.length} pending</Badge>
         </div>
-        <div className="pending-issues-list">
-          {pendingIssuesList.slice(0, 5).map((issue) => (
-            <div key={issue.id} className="pending-issue-item">
+        <div className="pending-issues-list list-scroll">
+          {pendingIssuesList.slice(0, 5).map((issue, index) => (
+            <div key={issue.id || issue._id || index} className="pending-issue-item">
               <div
                 className="pending-issue-indicator"
                 style={{ background: priorityColors[issue.priority] }}
               />
               <div className="pending-issue-info">
-                <span className="pending-issue-title">{issue.title}</span>
-                <span className="pending-issue-room">{issue.room}</span>
+                <span className="pending-issue-title">{issue.title || issue.subject || 'Issue'}</span>
+                <span className="pending-issue-room">{issue.room || issue.room_number || 'N/A'}</span>
               </div>
               <button className="btn-secondary btn-sm">Resolve</button>
             </div>
